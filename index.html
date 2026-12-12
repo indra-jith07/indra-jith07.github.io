@@ -49,14 +49,17 @@ svg.ring{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
 .core svg{width:120px;animation:float 3s ease-in-out infinite}
 @keyframes float{50%{translate:0 -12px}}
 .story{max-width:620px;margin:36px auto 0;text-align:center;color:var(--mute)}
-.play{height:340px;border:2px dashed #3a4a55;border-radius:24px;position:relative;touch-action:pan-y;overflow:hidden}
-.sticker{position:absolute;padding:10px 22px;border-radius:40px;font-weight:800;font-size:20px;background:var(--lime);color:#050805;cursor:grab;user-select:none;touch-action:none;box-shadow:0 8px 0 #0008}
-.sticker:nth-child(3n){background:var(--cyan)}
-.sticker:nth-child(3n+1){background:var(--ink)}
-.sticker:active{cursor:grabbing;scale:1.15}
-.sticker{transition:scale .3s cubic-bezier(.3,2,.5,1),opacity .2s,box-shadow .3s}
-.sticker:hover{scale:1.45;z-index:2;box-shadow:0 14px 30px #c8ff5e66}
-.play:has(.sticker:hover) .sticker:not(:hover){opacity:.35}
+@property --a{syntax:'<angle>';inherits:false;initial-value:0deg}
+.play{height:520px;position:relative;touch-action:pan-y;cursor:grab;user-select:none}
+.orbit{position:absolute;left:50%;top:50%;width:min(460px,92%);aspect-ratio:1;border-radius:50%;border:1px solid #c8ff5e33;translate:-50% -50%;animation:orb 9s linear infinite}
+.orbit::before{content:"";position:absolute;width:10px;height:10px;border-radius:50%;background:var(--lime);box-shadow:0 0 18px 5px #c8ff5e99;left:calc(50% - 5px);top:-5px}
+.orbit.two{width:min(320px,70%);border-color:#70e1df44;animation-duration:6s;animation-direction:reverse}
+@keyframes orb{from{transform:rotateX(70deg) rotateZ(0)}to{transform:rotateX(70deg) rotateZ(360deg)}}
+.hub{position:absolute;left:50%;top:50%;translate:-50% -50%;width:150px;height:150px;border-radius:50%;display:grid;place-content:center;text-align:center;line-height:1.2;background:radial-gradient(circle,#c8ff5e40,#070a08 70%);animation:breathe 2.6s ease-in-out infinite;pointer-events:none}
+.hub b{font-size:22px}.hub small{color:var(--cyan);font-size:12px}
+@keyframes breathe{50%{box-shadow:0 0 70px #c8ff5e55}}
+.chip{position:absolute;left:50%;top:50%;font:800 17px 'Bricolage Grotesque',sans-serif;color:var(--ink);padding:10px 18px;border-radius:14px;border:1px solid #ffffff2e;background:linear-gradient(145deg,#22302acc,#0d1412ee);cursor:pointer;white-space:nowrap;transition:background .25s,color .25s,box-shadow .25s}
+.chip.hot{background:var(--lime);color:#050805;box-shadow:0 0 0 6px #c8ff5e33,0 0 50px #c8ff5e}
 .school{border-left:3px dotted var(--lime);padding-left:28px;max-width:640px}
 .school h3{font-size:28px;line-height:1.3}
 .school p{color:var(--mute);margin:8px 0}
@@ -105,8 +108,8 @@ canvas{position:fixed;inset:0;pointer-events:none;z-index:9}
 
 <section id="skills">
   <h2 class="pop">Things I work with</h2>
-  <p class="hand">go on, drag them around</p>
-  <div class="play"></div>
+  <p class="hand">drag to spin, point at a skill to bring it forward</p>
+  <div class="play"><div class="orbit"></div><div class="orbit two"></div><div class="hub" aria-live="polite"><b>My stack</b><small>9 skills</small></div></div>
 </section>
 
 <section id="school">
@@ -137,25 +140,43 @@ $('.marks').innerHTML=[['S6','current semester'],['7.67','semester 4 SGPA'],['7.
 const io=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){e.target.classList.add('on');io.unobserve(e.target)}}),{threshold:.15});
 all('.pop').forEach(el=>io.observe(el));
 
-// draggable floating skills
-const play=$('.play');
-const stickers=['HTML','CSS','JavaScript','Python','C','SQL','Git & GitHub','Linux','UI / UX'].map((name,i)=>{
-  const el=document.createElement('span');el.className='sticker';el.textContent=name;play.append(el);
-  const s={el,x:(i%3)*play.clientWidth/3+10,y:Math.floor(i/3)*100+30,vx:(Math.random()-.5)*.8,vy:(Math.random()-.5)*.8,held:false,over:false};
-  el.onpointerenter=()=>s.over=true;el.onpointerleave=()=>s.over=false;
-  let px,py;
-  el.onpointerdown=e=>{s.held=true;px=e.clientX;py=e.clientY;el.setPointerCapture(e.pointerId)};
-  el.onpointermove=e=>{if(!s.held)return;const dx=e.clientX-px,dy=e.clientY-py;s.x+=dx;s.y+=dy;s.vx=dx/3;s.vy=dy/3;px=e.clientX;py=e.clientY;place(s)};
-  el.onpointerup=el.onpointercancel=()=>s.held=false;
+// 3D skill sphere
+const play=$('.play'),hub=$('.hub');
+let rx=-.3,ry=0,vx=0,vy=.006,held=false,hot=null,out=calm?1:0,shown=false,px,py;
+const items=[['HTML','web'],['CSS','web'],['JavaScript','web'],['Python','code'],['C','code'],['SQL','data'],['Git & GitHub','tools'],['Linux','systems'],['UI / UX','design']].map(([name,kind],i,l)=>{
+  const el=document.createElement('button');el.type='button';el.className='chip';el.textContent=name;play.append(el);
+  const y=1-(i+.5)/l.length*2,r=Math.sqrt(1-y*y),t=i*2.4;
+  const s={el,x:Math.cos(t)*r,y,z:Math.sin(t)*r,pop:1};
+  const on=()=>{hot=s;items.forEach(o=>o.el.classList.toggle('hot',o===s));hub.innerHTML=`<b>${el.textContent}</b><small>${kind}</small>`};
+  const off=()=>{hot=null;el.classList.remove('hot')};
+  el.onpointerenter=el.onfocus=el.onclick=on;el.onpointerleave=el.onblur=off;
   return s;
 });
-function place(s){
-  const w=play.clientWidth-s.el.offsetWidth-4,h=play.clientHeight-s.el.offsetHeight-8;
-  if(s.x<0||s.x>w){s.vx*=-1;s.x=Math.max(0,Math.min(s.x,w))}
-  if(s.y<0||s.y>h){s.vy*=-1;s.y=Math.max(0,Math.min(s.y,h))}
-  s.el.style.transform=`translate(${s.x}px,${s.y}px) rotate(${s.vx*4}deg)`;
+function draw(){
+  const R=Math.min(play.clientWidth/2-70,190);
+  items.forEach(s=>{
+    const x=s.x*Math.cos(ry)+s.z*Math.sin(ry),z0=s.z*Math.cos(ry)-s.x*Math.sin(ry);
+    const y=s.y*Math.cos(rx)-z0*Math.sin(rx),z=s.y*Math.sin(rx)+z0*Math.cos(rx);
+    s.pop+=((s===hot?1.6:1)-s.pop)*.15;
+    s.el.style.transform=`translate(-50%,-50%) translate(${x*R*out}px,${y*R*out}px) scale(${(.8+z*.3)*s.pop})`;
+    s.el.style.opacity=s===hot?1:hot?.3:.65+z*.35;
+    s.el.style.zIndex=s===hot?5:z>0?3:1;
+  });
 }
-stickers.forEach(place);
+function spin(){
+  if(shown)out+=(1-out)*.05;
+  if(!held&&!hot&&!calm){ry+=vy;rx+=vx;vy+=(.006-vy)*.02;vx*=.95}
+  draw();requestAnimationFrame(spin);
+}
+new IntersectionObserver(e=>{if(e[0].isIntersecting)shown=true},{threshold:.3}).observe(play);
+play.onpointerdown=e=>{held=true;px=e.clientX;py=e.clientY};
+addEventListener('pointerup',()=>held=false);addEventListener('pointercancel',()=>held=false);
+play.onpointermove=e=>{
+  
+  if(!held)return;
+  vy=(e.clientX-px)*.008;vx=(py-e.clientY)*.008;ry+=vy;rx+=vx;px=e.clientX;py=e.clientY;
+};
+spin();
 
 // little sparks behind the pointer
 const cv=$('canvas'),c=cv.getContext('2d');let dots=[];
@@ -163,7 +184,6 @@ const size=()=>{cv.width=innerWidth;cv.height=innerHeight};size();addEventListen
 if(!calm){
   addEventListener('pointermove',e=>dots.push({x:e.clientX,y:e.clientY,a:1}));
   (function tick(){
-    stickers.forEach(s=>{if(!s.held&&!s.over){s.x+=s.vx;s.y+=s.vy;if(Math.hypot(s.vx,s.vy)>.6){s.vx*=.97;s.vy*=.97}place(s)}});
     c.clearRect(0,0,cv.width,cv.height);
     dots=dots.filter(d=>(d.a-=.04)>0);
     dots.forEach(d=>{c.fillStyle=`rgba(200,255,94,${d.a*.7})`;c.beginPath();c.arc(d.x,d.y,d.a*5,0,7);c.fill()});
